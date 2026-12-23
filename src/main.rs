@@ -115,8 +115,8 @@ mod clock {
             return Err(e);
         }
 
-        let it = parts.iter().rev().map(|x| (*x).parse::<f64>());
-        match it.collect::<Result<Vec<_>, _>>() {
+        let it = reverse_map(&parts, |x| (**x).parse::<f64>());
+        match it.collect::<Result<Vec<f64>, ParseFloatError>>() {
             Ok(values) => {
                 fn _accumulate(acc: f64, value: (usize, &f64)) -> f64 {
                     let (idx, val) = value;
