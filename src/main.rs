@@ -18,6 +18,14 @@ fn divmod(x: f64, y: f64) -> (i64, f64) {
     return (q, r);
 }
 
+fn reverse_map<'a, T, R, F>(items: &'a [T], f: F) -> impl DoubleEndedIterator<Item = R> + 'a
+where
+    F: FnMut(&'a T) -> R + 'a,
+{
+    let rev = Iterator::rev(items.iter());
+    return Iterator::map(rev, f);
+}
+
 mod ansi {
     pub const ESC: &'static str = "\u{001b}";
     pub const CLEAR_LINE: &'static str = "\u{001b}[2K";
@@ -86,8 +94,8 @@ mod log {
 mod clock {
     use regex::{Captures, Regex};
 
-    use crate::divmod;
-    use std::time::Duration;
+    use crate::{divmod, reverse_map};
+    use std::{num::ParseFloatError, time::Duration};
 
     fn parse_duration_float_seconds(s: &str) -> Result<Duration, String> {
         match s.parse::<f64>() {
@@ -119,11 +127,13 @@ mod clock {
         match it.collect::<Result<Vec<f64>, ParseFloatError>>() {
             Ok(values) => {
                 fn _accumulate(acc: f64, value: (usize, &f64)) -> f64 {
-                    let (idx, val) = value;
-                    return acc + f64::powf(60.0, idx as f64) * val;
+                    let (n, val) = value;
+                    return acc + f64::powf(60.0, n as f64) * val;
                 }
 
-                let seconds = values.iter().enumerate().fold(0.0, _accumulate);
+                let pairs = Iterator::enumerate(values.iter());
+                let seconds = Iterator::fold(pairs, 0.0, _accumulate);
+
                 if seconds <= 0.0 {
                     let e = format!("Duration must be positive: '{}' -> {} seconds", s, seconds);
                     return Err(e);
@@ -173,7 +183,7 @@ mod clock {
                     return Err(e);
                 }
 
-                return Ok(Duration::from_secs_f64(seconds));
+                return Ok(Duration::from_secs_f64(total_seconds));
             }
 
             None => {
@@ -257,7 +267,7 @@ fn draw_bar(p: f64, message: &str) -> () {
     // [#####........] MESSAGE_
     // ^             ^^       ^ <- these four characters are not accounted for
 
-    let bar_width = usize::saturating_sub(cols as usize, message.chars().count() + 4);
+    let bar_width = usize::saturating_sub(cols as usize, Iterator::count(message.chars()) + 4);
 
     let len_filled = f64::floor(p * bar_width as f64) as usize;
     let filled = "#".repeat(len_filled);
