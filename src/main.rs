@@ -6,8 +6,6 @@ use std::{
 };
 use terminal_size;
 
-use clap::Parser;
-
 const QUARTER_SECOND: Duration = Duration::new(0, 250_000_000);
 
 /// Provide the quotient and remainder together.
@@ -51,18 +49,121 @@ mod ansi {
     }
 }
 
-#[derive(Parser)]
-struct Args {
-    duration: String,
+mod cli {
+    use std::time::Duration;
 
-    #[arg(short, long, default_value_t=String::from("Time up!"))]
-    message: String,
+    use crate::{clock::parse_duration, log};
 
-    #[arg(short, long, default_value_t = false)]
-    quiet: bool,
+    pub struct Args {
+        pub duration: Duration,
+        pub message: String,
+        pub quiet: bool,
+        pub toast: bool,
+    }
 
-    #[arg(short, long, default_value_t = false)]
-    toast: bool,
+    pub fn print_usage() -> () {
+        let usage = "
+Usage: timedown [-m/--message <MESSAGE>][-q/--quiet][-t/--toast] <DURATION>
+
+Arguments:
+    <DURATION>                : the length of the timer, e.g., '90', '1:30', '1m30s'
+
+Options:
+    -h, --help                : display this help message
+    -m, --message <MESSAGE>   : the message to be displayed at the end of the timer (default = \"Time's up!\")
+    -q, --quiet               : suppress the terminal bell alarm at the end of the timer
+    -t, --toast               : post a toast notification at the end of the timer
+";
+        eprintln!("{}", usage);
+    }
+
+    fn argument_error(message: &str) {
+        log::error(message);
+        print_usage();
+        std::process::exit(2);
+    }
+
+    pub fn parse_argv() -> Args {
+        // initialise state machine
+        let mut duration: Option<Duration> = None;
+        let mut message: Option<String> = None;
+        let mut quiet = false;
+        let mut toast = false;
+
+        let mut positional_only = false;
+
+        let default_message = String::from("Time's up!");
+
+        // actually loop through argv to parse
+        let mut argv = IntoIterator::into_iter(std::env::args());
+        while let Some(arg) = Iterator::next(&mut argv) {
+            match arg.as_str() {
+                "-h" | "--help" if !positional_only => {
+                    print_usage();
+                    std::process::exit(0);
+                }
+
+                "-m" | "--message" if !positional_only => {
+                    if message.is_some() {
+                        argument_error("Error: duplicate -m/--message specifiers");
+                    }
+
+                    // pull value
+                    match Iterator::next(&mut argv) {
+                        Some(m) => {
+                            message = Some(m);
+                        }
+                        None => {
+                            argument_error("Missing value for -m/--message");
+                        }
+                    }
+                }
+
+                "-q" | "--quiet" if !positional_only => {
+                    quiet = true;
+                }
+
+                "-t" | "--toast" if !positional_only => {
+                    toast = true;
+                }
+
+                "--" if !positional_only => {
+                    positional_only = true;
+                }
+
+                s => {
+                    if duration.is_some() {
+                        // duration has already been set
+                        let e = format!("Unknown positional argument: {}", s);
+                        argument_error(&e);
+                    }
+
+                    // otherwise, we try to set duration
+                    match parse_duration(s) {
+                        Ok(dur) => {
+                            duration = Some(dur);
+                        }
+                        Err(e) => {
+                            argument_error(&e);
+                        }
+                    }
+                }
+            }
+        }
+
+        // validate
+        if duration.is_none() {
+            argument_error("duration argument is required, but not provided");
+        }
+
+        // return
+        return Args {
+            duration: duration.unwrap(),
+            message: message.unwrap_or(default_message),
+            quiet: quiet,
+            toast: toast,
+        };
+    }
 }
 
 mod log {
@@ -296,18 +397,7 @@ fn main() {
 
     let start = Instant::now();
 
-    let args = Args::parse();
-    let duration: Duration;
-
-    match clock::parse_duration(&args.duration.to_lowercase()) {
-        Ok(t) => {
-            duration = t;
-        }
-
-        Err(e) => {
-            log::fatal(&e);
-        }
-    }
+    let args = cli::parse_argv();
 
     if args.toast && !can_toast() {
         log::warn("Warning: toast notification was requested but cannot be made.");
@@ -315,13 +405,13 @@ fn main() {
 
     loop {
         let elapsed = start.elapsed();
-        let remaining = Duration::saturating_sub(duration, elapsed);
+        let remaining = Duration::saturating_sub(args.duration, elapsed);
 
         if remaining == Duration::ZERO {
             break;
         }
 
-        let p = elapsed.as_secs_f64() / duration.as_secs_f64();
+        let p = elapsed.as_secs_f64() / args.duration.as_secs_f64();
         draw_bar(p, &clock::format_duration(&remaining));
 
         sleep(QUARTER_SECOND);
