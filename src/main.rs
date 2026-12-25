@@ -190,22 +190,31 @@ mod clock {
     use regex::{Captures, Regex};
 
     use crate::{divmod, reverse_map};
-    use std::{num::ParseFloatError, time::Duration};
+    use std::{num::ParseFloatError, sync::LazyLock, time::Duration};
 
-    fn parse_duration_float_seconds(s: &str) -> Result<Duration, String> {
+    enum _ParseFloatSecondsError {
+        Unparseable,
+        IsNonfinite,
+        Invalid(String),
+    }
+
+    fn parse_duration_float_seconds(s: &str) -> Result<Duration, _ParseFloatSecondsError> {
         match s.parse::<f64>() {
             Ok(seconds) => {
+                if seconds.is_nan() || seconds.is_infinite() {
+                    return Err(_ParseFloatSecondsError::IsNonfinite);
+                }
+
                 if seconds <= 0.0 {
                     let e = format!("Duration must be positive: '{}' -> {} seconds", s, seconds);
-                    return Err(e);
+                    return Err(_ParseFloatSecondsError::Invalid(e));
                 }
 
                 return Ok(Duration::from_secs_f64(seconds));
             }
 
             Err(_) => {
-                let e = format!("Could not parse duration: '{}'", s);
-                return Err(e);
+                return Err(_ParseFloatSecondsError::Unparseable);
             }
         };
     }
@@ -219,7 +228,9 @@ mod clock {
         }
 
         let it = reverse_map(&parts, |x| (**x).parse::<f64>());
-        match it.collect::<Result<Vec<f64>, ParseFloatError>>() {
+
+        type _R = Result<Vec<f64>, ParseFloatError>;
+        match Iterator::collect::<_R>(it) {
             Ok(values) => {
                 fn _accumulate(acc: f64, value: (usize, &f64)) -> f64 {
                     let (n, val) = value;
@@ -244,13 +255,13 @@ mod clock {
         }
     }
 
-    pub fn parse_duration_hms(s: &str) -> Result<Duration, String> {
-        let re = Regex::new(
-            r"^((?P<hours>\d+)h)?\s*((?P<minutes>\d+)m)?\s*((?P<seconds>\d+(\.\d+)?)s)?$",
-        )
-        .unwrap();
+    static HMS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^((?P<hours>\d+)h)?\s*((?P<minutes>\d+)m)?\s*((?P<seconds>\d+(\.\d+)?)s)?$")
+            .unwrap()
+    });
 
-        match re.captures(s) {
+    pub fn parse_duration_hms(s: &str) -> Result<Duration, String> {
+        match (*HMS_REGEX).captures(s) {
             Some(caps) => {
                 fn _get_group(caps: &Captures, group: &str) -> f64 {
                     match caps.name(group) {
@@ -289,10 +300,6 @@ mod clock {
     }
 
     pub fn parse_duration(s: &str) -> Result<Duration, String> {
-        if let Ok(d) = parse_duration_float_seconds(s) {
-            return Ok(d);
-        }
-
         if s.contains(":") {
             return parse_colon_sep_duration(s);
         }
@@ -301,8 +308,25 @@ mod clock {
             return parse_duration_hms(s);
         }
 
-        let e = format!("Invalid/Unknown duration format: {}", s);
-        return Err(e);
+        match parse_duration_float_seconds(s) {
+            Ok(dur) => {
+                return Ok(dur);
+            }
+
+            Err(_ParseFloatSecondsError::Unparseable) => {
+                let e = format!("Invalid/Unknown duration format: {}", s);
+                return Err(e);
+            }
+
+            Err(_ParseFloatSecondsError::Invalid(e)) => {
+                return Err(e);
+            }
+
+            Err(_ParseFloatSecondsError::IsNonfinite) => {
+                let e = format!("Duration cannot be nonfinite: {}", s);
+                return Err(e);
+            }
+        };
     }
 
     pub fn format_duration(dur: &Duration) -> String {
