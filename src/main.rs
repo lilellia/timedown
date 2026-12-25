@@ -377,7 +377,8 @@ fn draw_bar(p: f64, message: &str) -> () {
         unfilled,
         message
     );
-    io::stderr().flush().unwrap();
+
+    Write::flush(&mut io::stderr()).unwrap();
 }
 
 fn cleanup() {
@@ -416,7 +417,7 @@ fn main() {
 
     if !args.quiet {
         eprint!("{}", ansi::BELL);
-        io::stderr().flush().unwrap();
+        Write::flush(&mut io::stderr()).unwrap();
     }
 
     if args.toast {
