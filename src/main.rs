@@ -25,9 +25,9 @@ where
 }
 
 mod ansi {
-    pub const ESC: &'static str = "\u{001b}";
-    pub const CLEAR_LINE: &'static str = "\u{001b}[2K";
-    pub const BELL: &'static str = "\x07";
+    pub const ESC: &str = "\u{001b}";
+    pub const CLEAR_LINE: &str = "\u{001b}[2K";
+    pub const BELL: &str = "\x07";
 
     #[allow(dead_code)]
     #[repr(u8)]
