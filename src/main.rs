@@ -168,7 +168,6 @@ Options:
 
 mod log {
     use crate::ansi;
-    use std::process::exit;
 
     pub fn format_as_warn(message: &str) -> String {
         return ansi::color_text(message, ansi::Color::YELLOW);
@@ -184,11 +183,6 @@ mod log {
 
     pub fn error(message: &str) -> () {
         eprintln!("{}", format_as_error(message));
-    }
-
-    pub fn fatal(message: &str) -> ! {
-        error(message);
-        exit(1);
     }
 }
 
